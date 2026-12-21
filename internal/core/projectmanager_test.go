@@ -508,3 +508,121 @@ func newProjectDir(t *testing.T, parent, name, declared string) string {
 	}
 	return dir
 }
+
+// TestRelocateKeepsChoicesAndRekeys moves a pinned, tagged, favourited
+// project's folder and points the record at the new location: everything
+// chosen in the app must survive, the record must be re-keyed to the new
+// path's ID (so re-adding that folder can't track it twice), and it must
+// resolve again.
+func TestRelocateKeepsChoicesAndRekeys(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer db.Close()
+
+	iv := seedVersion(t, db, "4.8-stable", 4, 8, 0, "stable")
+	pm := core.NewProjectManager(db, nil, nil, dir)
+
+	oldDir := newProjectDir(t, filepath.Join(dir, "old"), "game", "4.8")
+	proj, err := pm.AddProject(oldDir)
+	if err != nil {
+		t.Fatalf("AddProject: %v", err)
+	}
+	if _, err := pm.SetVersionMode(proj.ID, project.ModePinned, iv.ID); err != nil {
+		t.Fatalf("SetVersionMode: %v", err)
+	}
+	if _, err := pm.SetFavorite(proj.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pm.SetTags(proj.ID, []string{"jam"}); err != nil {
+		t.Fatal(err)
+	}
+
+	newDir := filepath.Join(dir, "new", "game")
+	if err := os.MkdirAll(filepath.Dir(newDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(oldDir, newDir); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := pm.ListProjects()
+	if err != nil || len(list) != 1 || !list[0].Missing || list[0].Resolution != nil {
+		t.Fatalf("before relocate: want one missing, unresolved project, got %+v (err %v)", list, err)
+	}
+
+	moved, err := pm.RelocateProject(proj.ID, newDir)
+	if err != nil {
+		t.Fatalf("RelocateProject: %v", err)
+	}
+	if moved.ID == proj.ID {
+		t.Error("relocated project kept its old path-derived ID")
+	}
+
+	list, err = pm.ListProjects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("want exactly one project after relocate, got %d", len(list))
+	}
+	got := list[0]
+	if got.Missing || got.Path != newDir {
+		t.Errorf("path = %q missing = %v, want %q and not missing", got.Path, got.Missing, newDir)
+	}
+	if got.VersionMode != project.ModePinned || got.PinnedVersionID != iv.ID {
+		t.Errorf("pin lost: mode %q pin %q", got.VersionMode, got.PinnedVersionID)
+	}
+	if !got.Favorite || !reflect.DeepEqual(got.Tags, []string{"jam"}) {
+		t.Errorf("favorite/tags lost: %v %v", got.Favorite, got.Tags)
+	}
+	if got.Resolution == nil || got.Resolution.Status != project.StatusReady {
+		t.Errorf("relocated project doesn't resolve: %+v", got.Resolution)
+	}
+
+	// Re-adding the new folder must not create a duplicate.
+	if _, err := pm.AddProject(newDir); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ = pm.ListProjects(); len(list) != 1 {
+		t.Errorf("re-adding the relocated folder tracked it twice (%d projects)", len(list))
+	}
+}
+
+// TestRelocateRefusesBadTargets: a folder with no project.godot, or one
+// already tracked as another project, is refused and the original record
+// is left untouched.
+func TestRelocateRefusesBadTargets(t *testing.T) {
+	dir := t.TempDir()
+	db, err := store.Open(filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer db.Close()
+	pm := core.NewProjectManager(db, nil, nil, dir)
+
+	a, err := pm.AddProject(newProjectDir(t, dir, "a", "4.8"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := pm.AddProject(newProjectDir(t, dir, "b", "4.8"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	empty := filepath.Join(dir, "empty")
+	if err := os.MkdirAll(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pm.RelocateProject(a.ID, empty); err == nil {
+		t.Error("relocating to a folder with no project.godot succeeded")
+	}
+	if _, err := pm.RelocateProject(a.ID, b.Path); err == nil {
+		t.Error("relocating onto an already-tracked project succeeded")
+	}
+	if got, ok, _ := db.GetProject(a.ID); !ok || got.Path != a.Path {
+		t.Errorf("original record changed after refused relocate: %+v (found %v)", got, ok)
+	}
+}

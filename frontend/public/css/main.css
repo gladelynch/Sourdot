@@ -141,6 +141,22 @@ body {
     background: var(--accent-strong);
 }
 
+/* Disabled buttons read as unavailable and ignore hover, so a blocked
+   action (Open on a project whose folder is missing) doesn't look live. */
+.btn:disabled,
+.btn:disabled:hover {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.btn:disabled:hover {
+    background: var(--bg-2);
+}
+
+.btn-accent:disabled:hover {
+    background: var(--accent);
+}
+
 .empty-state {
     border: 1px dashed var(--border);
     border-radius: var(--radius-lg);
