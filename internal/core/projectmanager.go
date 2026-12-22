@@ -140,6 +140,66 @@ func (pm *ProjectManager) refreshFromDisk(p *project.Project) (icon string) {
 	return info.Icon
 }
 
+// RelocateProject points a tracked project at the folder it was moved to,
+// keeping everything the user chose for it here (version mode, pin,
+// favorite, tags, last opened). Removing and re-adding would lose all of
+// that, which is why a missing project offers this instead.
+//
+// A project's ID is derived from its path, so the record is re-keyed under
+// the new path's ID; otherwise adding the new folder later would track the
+// same project twice. Like AddProject, it only reads the folder.
+func (pm *ProjectManager) RelocateProject(id, dir string) (project.Project, error) {
+	proj, ok, err := pm.db.GetProject(id)
+	if err != nil {
+		return project.Project{}, err
+	}
+	if !ok {
+		return project.Project{}, fmt.Errorf("project %s not found", id)
+	}
+
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return project.Project{}, err
+	}
+	projectFile, err := project.FindProjectFile(absDir)
+	if err != nil {
+		return project.Project{}, fmt.Errorf("%s isn't a Godot project folder: %w", absDir, err)
+	}
+	info, err := project.ParseProjectGodot(projectFile)
+	if err != nil {
+		return project.Project{}, fmt.Errorf("reading %s: %w", projectFile, err)
+	}
+
+	newID := hashPath(absDir)
+	if newID != id {
+		if other, exists, err := pm.db.GetProject(newID); err != nil {
+			return project.Project{}, err
+		} else if exists {
+			return project.Project{}, fmt.Errorf("%s is already tracked as %q -- remove one of them instead", absDir, other.Name)
+		}
+	}
+
+	proj.ID = newID
+	proj.Path = absDir
+	proj.Missing = false
+	proj.DetectedVersion = project.MajorFromConfigVersion(info.ConfigVersion)
+	proj.DeclaredVersion = info.FeatureVersion
+	proj.UsesCSharp = info.UsesCSharp
+	if info.Name != "" {
+		proj.Name = info.Name
+	}
+
+	if err := pm.db.PutProject(proj); err != nil {
+		return project.Project{}, err
+	}
+	if newID != id {
+		if err := pm.db.DeleteProject(id); err != nil {
+			return proj, err // the new record is in place; surface the leftover rather than hide it
+		}
+	}
+	return proj, nil
+}
+
 // RemoveProject stops tracking a project. It never touches the project's
 // files on disk.
 func (pm *ProjectManager) RemoveProject(id string) error {

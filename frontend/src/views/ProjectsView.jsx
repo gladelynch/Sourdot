@@ -71,7 +71,11 @@ export function ProjectsView() {
 }
 
 function ProjectRow({ project: p, installed, defaultVersion }) {
-    const res = p.resolution || { mode: "project", status: "unknown", label: "", warning: "" };
+    // The backend only resolves projects whose folder exists, so a missing
+    // one arrives with no resolution. Fall back to the mode actually stored,
+    // or the menu snaps back to "Project's version" after every change.
+    const storedMode = p.versionMode || (p.pinnedVersionId ? "pinned" : "project");
+    const res = p.resolution || { mode: storedMode, status: "unknown", label: "", warning: "" };
 
     // Transient status line: what a click is currently doing. Distinct
     // from the standing note below the row, which says what this project
@@ -101,6 +105,11 @@ function ProjectRow({ project: p, installed, defaultVersion }) {
         [p.id],
     );
     const [removeProject] = useAsyncAction("Failed to remove project", () => actions.removeProject(p.id), [p.id]);
+    const [locateProject, locating] = useAsyncAction(
+        "Failed to locate project",
+        () => actions.relocateProject(p.id),
+        [p.id],
+    );
 
     // installFor fetches the version this project needs. Returns whether
     // it succeeded, so the open flow can chain onto it.
@@ -129,6 +138,7 @@ function ProjectRow({ project: p, installed, defaultVersion }) {
     // declares is confirmed before it gets the chance to rewrite the
     // project's files.
     const openProject = useCallback(async () => {
+        if (p.missing) return; // the button is disabled; the row note offers Locate…
         if (res.status === "unknown") {
             alert(
                 `Can't open "${p.name}" yet.\n\n${res.warning || "No Godot version has been chosen for it."}\n\n` +
@@ -158,7 +168,7 @@ function ProjectRow({ project: p, installed, defaultVersion }) {
             failAlert("Failed to open project", err);
         }
         setStatus(null);
-    }, [p.id, p.name, res.status, res.label, res.warning, res.willUpgrade, installFor]);
+    }, [p.id, p.name, p.missing, res.status, res.label, res.warning, res.willUpgrade, installFor]);
 
     // The badge answers "which Godot does this open in", so it names the
     // resolved build by its full tag. Only when no build is settled on
@@ -196,7 +206,13 @@ function ProjectRow({ project: p, installed, defaultVersion }) {
                 >
                     <VersionOptions project={p} res={res} installed={installed} defaultVersion={defaultVersion} />
                 </select>
-                <button class="btn btn-sm btn-accent" type="button" onClick={openProject}>
+                <button
+                    class="btn btn-sm btn-accent"
+                    type="button"
+                    disabled={p.missing}
+                    title={p.missing ? "Locate the project folder before opening it" : undefined}
+                    onClick={openProject}
+                >
                     Open
                 </button>
                 <button
@@ -219,7 +235,7 @@ function ProjectRow({ project: p, installed, defaultVersion }) {
                 </button>
             </div>
 
-            <RowNote res={res} onInstall={installFor} />
+            <RowNote project={p} res={res} onInstall={installFor} onLocate={locateProject} locating={locating} />
 
             {(progress || status) && (
                 <div class="project-row-status muted">
@@ -273,9 +289,21 @@ function TagsInput({ name, value, onCommit }) {
     );
 }
 
-// RowNote renders the row's standing version note: what this project needs
-// and whether it can open.
-function RowNote({ res, onInstall }) {
+// RowNote renders the row's standing note: what this project needs and
+// whether it can open. A missing folder outranks everything else -- with no
+// folder there's no project.godot to resolve a version from, so any version
+// note would be a guess.
+function RowNote({ project: p, res, onInstall, onLocate, locating }) {
+    if (p.missing) {
+        return (
+            <div class="project-row-note is-blocking">
+                <span>Project folder not found at {p.path}. It may have been moved, renamed or deleted.</span>
+                <button class="btn btn-sm" type="button" disabled={locating} onClick={() => onLocate()}>
+                    Locate…
+                </button>
+            </div>
+        );
+    }
     if (res.status === "missing") {
         return (
             <div class="project-row-note is-blocking">

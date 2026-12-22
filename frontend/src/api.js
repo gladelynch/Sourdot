@@ -38,6 +38,9 @@ export const api = {
     listProjects() {
         return window.go.main.App.ListProjects();
     },
+    pickAndRelocateProject(id) {
+        return window.go.main.App.PickAndRelocateProject(id);
+    },
     removeProject(id) {
         return window.go.main.App.RemoveProject(id);
     },

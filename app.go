@@ -260,6 +260,27 @@ func (a *App) PickAndAddProject() (*project.Project, error) {
 	return &proj, nil
 }
 
+// PickAndRelocateProject opens a folder picker for a project whose folder
+// has moved and points the project at the chosen one, keeping its version
+// choice, tags and favorite. Returns nil (not an error) if the user cancels.
+func (a *App) PickAndRelocateProject(id string) (*project.Project, error) {
+	dir, err := wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{
+		Title: "Locate the moved Godot project folder",
+	})
+	if err != nil {
+		return nil, a.logErr("PickAndRelocateProject", err)
+	}
+	if dir == "" {
+		return nil, nil // user cancelled
+	}
+	proj, err := a.projectManager.RelocateProject(id, dir)
+	if err != nil {
+		return nil, a.logErr("PickAndRelocateProject("+dir+")", err)
+	}
+	a.log.Printf("PickAndRelocateProject: %s moved to %s", proj.Name, proj.Path)
+	return &proj, nil
+}
+
 // ListProjects returns every tracked project.
 //
 // It also rewrites the `godot` launcher, since this is where every project's

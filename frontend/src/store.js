@@ -154,6 +154,13 @@ export const actions = {
         return proj;
     },
 
+    async relocateProject(id) {
+        const proj = await api.pickAndRelocateProject(id);
+        if (!proj) return null; // user cancelled the folder picker
+        await store.refresh("projects");
+        return proj;
+    },
+
     async removeProject(id) {
         await api.removeProject(id);
         await store.refresh("projects");
