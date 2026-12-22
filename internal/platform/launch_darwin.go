@@ -12,15 +12,12 @@ import "os/exec"
 // is already running from a different install directory -- a real
 // scenario here, since every version unpacks into its own uniquely-named
 // parent directory but each .app bundle inside keeps Apple's expected
-// name.
+// name. `open` hands the bundle to launchd and exits straight away, so the
+// returned Editor tracks `open`, not the editor itself.
 //
 // NOTE: written to documented `open`/Godot CLI behavior but not yet
 // verified on real macOS hardware -- flagged in the plan's open risks for
 // M6's cross-platform pass.
-func Launch(bundlePath, projectPath string) (*exec.Cmd, error) {
-	cmd := exec.Command("open", "-n", bundlePath, "--args", "--path", projectPath, "--editor")
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	return cmd, nil
+func Launch(bundlePath, projectPath string) (*Editor, error) {
+	return start(exec.Command("open", "-n", bundlePath, "--args", "--path", projectPath, "--editor"))
 }

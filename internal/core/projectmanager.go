@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -220,10 +219,10 @@ func (pm *ProjectManager) SetVersionMode(id, mode, versionID string) (project.Pr
 // so the user always gets the chance to cancel instead of having an engine
 // upgrade happen on their behalf.
 //
-// Returns the *exec.Cmd of the launched editor without waiting on it --
-// callers that don't need to track the child process (the production
-// Wails binding) can simply discard it.
-func (pm *ProjectManager) OpenProject(ctx context.Context, id string) (install.InstalledVersion, *exec.Cmd, error) {
+// Returns the launched editor without waiting on it -- callers that don't
+// need to track the child process (the production Wails binding) can
+// simply discard it; it's reaped in the background either way.
+func (pm *ProjectManager) OpenProject(ctx context.Context, id string) (install.InstalledVersion, *platform.Editor, error) {
 	proj, ok, err := pm.db.GetProject(id)
 	if err != nil {
 		return install.InstalledVersion{}, nil, err
@@ -254,16 +253,16 @@ func (pm *ProjectManager) OpenProject(ctx context.Context, id string) (install.I
 		return install.InstalledVersion{}, nil, fmt.Errorf("Godot %s is no longer installed", res.Label)
 	}
 
-	cmd, err := platform.Launch(iv.BinaryPath, proj.Path)
+	editor, err := platform.Launch(iv.BinaryPath, proj.Path)
 	if err != nil {
 		return install.InstalledVersion{}, nil, fmt.Errorf("launching editor: %w", err)
 	}
 
 	proj.LastOpenedAt = time.Now()
 	if err := pm.db.PutProject(proj); err != nil {
-		return iv, cmd, err // launch already succeeded; surface the persistence error without pretending the open failed
+		return iv, editor, err // launch already succeeded; surface the persistence error without pretending the open failed
 	}
-	return iv, cmd, nil
+	return iv, editor, nil
 }
 
 // InstallForProject downloads and installs the version a project needs,

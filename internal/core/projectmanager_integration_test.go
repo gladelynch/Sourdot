@@ -113,21 +113,21 @@ config/features=PackedStringArray("4.2", "Forward Plus")
 		t.Fatalf("installed version = %s, want %s", installed.Version, targetVersion)
 	}
 
-	iv, cmd, err := pm.OpenProject(ctx, proj.ID)
+	iv, editor, err := pm.OpenProject(ctx, proj.ID)
 	if err != nil {
 		t.Fatalf("OpenProject: %v", err)
 	}
 	if iv.Version != targetVersion {
 		t.Fatalf("launched version = %s, want %s", iv.Version, targetVersion)
 	}
-	t.Logf("installed and launched %s (pid %d)", iv.ID, cmd.Process.Pid)
+	t.Logf("installed and launched %s (pid %d)", iv.ID, editor.Process.Pid)
 
 	// Don't let a real editor window linger in the user's session --
 	// confirm it started, then kill it immediately.
-	if err := cmd.Process.Kill(); err != nil {
+	if err := editor.Process.Kill(); err != nil {
 		t.Logf("killing launched editor: %v (may have already exited)", err)
 	}
-	_ = cmd.Wait()
+	<-editor.Exited
 
 	updated, found, err := db.GetProject(proj.ID)
 	if err != nil || !found {

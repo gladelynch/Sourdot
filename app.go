@@ -445,7 +445,11 @@ func (a *App) OpenDataDir() error {
 	default:
 		cmd = exec.Command("xdg-open", a.dataDir)
 	}
-	return a.logErr("OpenDataDir", cmd.Start())
+	if err := cmd.Start(); err != nil {
+		return a.logErr("OpenDataDir", err)
+	}
+	go cmd.Wait() // reap it so it doesn't linger as a zombie
+	return nil
 }
 
 // LogFrontend records a message from the webview in Sourdot's log file.

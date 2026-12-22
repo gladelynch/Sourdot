@@ -11,12 +11,8 @@ import "os/exec"
 // binary's --help output ("-e, --editor: Start the editor instead of
 // running the scene").
 //
-// Returns the started *os.Process without waiting on it: the editor is
-// meant to keep running independently of Sourdot.
-func Launch(binaryPath, projectPath string) (*exec.Cmd, error) {
-	cmd := exec.Command(binaryPath, "--path", projectPath, "--editor")
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	return cmd, nil
+// Returns as soon as the editor has started: it is meant to keep running
+// independently of Sourdot, which only reaps it once it exits.
+func Launch(binaryPath, projectPath string) (*Editor, error) {
+	return start(exec.Command(binaryPath, "--path", projectPath, "--editor"))
 }
